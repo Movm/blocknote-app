@@ -1,0 +1,22 @@
+{
+  "extends": "expo/tsconfig.base",
+  "compilerOptions": {
+    "strict": true,
+    "baseUrl": "."
+  },
+  "include": [
+    "app",
+    "src",
+    "components",
+    "services",
+    "stores",
+    "theme",
+    "types",
+    "utils",
+    ".expo/types",
+    "expo-env.d.ts"
+  ],
+  "exclude": [
+    "node_modules"
+  ]
+}
