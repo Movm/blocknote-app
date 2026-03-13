@@ -1,89 +1,70 @@
 # BlockNote App
 
-**A production-ready collaborative document editor for mobile.**
+**A mobile app for your existing [BlockNote](https://www.blocknotejs.org/) + [Hocuspocus](https://hocuspocus.dev/) instance.**
 
-Built with [Expo](https://expo.dev) + [BlockNote](https://www.blocknotejs.org/) + [Hocuspocus/Yjs](https://hocuspocus.dev/) for real-time collaboration. Bring your own backend — the app connects to any REST API and Hocuspocus server.
+Already running BlockNote with Hocuspocus on the web? This gives your users a native mobile app that connects to the same backend — real-time collaboration included.
+
+Built with [Expo](https://expo.dev) (React Native). Point it at your API and Hocuspocus server, and you have a working app.
 
 <!-- TODO: Add screenshot or demo GIF here -->
 <!-- ![BlockNote App Demo](./assets/demo.gif) -->
 
-## Why
-
-Running a web-based block editor like BlockNote on mobile is hard. WebViews can't open raw WebSocket connections (CORS), React Native can't run DOM-based editors natively, and bridging state between the two worlds is error-prone.
-
-This app solves all three problems with a tested architecture:
-
-- **Expo DOM components** (`'use dom'`) run BlockNote in a managed WebView
-- **BridgedWebSocket** proxies WebSocket connections through the native layer, bypassing CORS
-- **Zustand bridge store** synchronizes state between native UI and the DOM editor via async props
-
-The result is a native-feeling app with a full-featured web editor inside.
-
 ## Features
 
 - Real-time collaborative editing with live cursors and presence avatars
+- Connects to your existing Hocuspocus server (same Yjs documents as your web app)
 - Document list with search and grid/list toggle
 - In-document chat (synced via Yjs — no extra server needed)
 - Pluggable document templates
 - Light and dark theme
-- Export to DOCX/PDF (requires backend conversion endpoints)
+- Export to DOCX/PDF (if your backend supports it)
 
 ## Quick Start
 
-### 1. Start a backend
+### 1. Configure your endpoints
 
-The app needs a REST API for documents and a Hocuspocus server for real-time sync. At minimum:
-
-```js
-// server.js
-import { Server } from "@hocuspocus/server";
-import express from "express";
-
-const app = express();
-app.use(express.json());
-
-let docs = [];
-
-app.get("/api/docs", (req, res) => res.json(docs));
-app.post("/api/docs", (req, res) => {
-  const doc = { id: crypto.randomUUID(), title: req.body.title, created_at: new Date().toISOString(), updated_at: new Date().toISOString() };
-  docs.push(doc);
-  res.json(doc);
-});
-app.get("/api/docs/:id", (req, res) => res.json(docs.find(d => d.id === req.params.id)));
-app.put("/api/docs/:id", (req, res) => {
-  const doc = docs.find(d => d.id === req.params.id);
-  if (doc) Object.assign(doc, req.body, { updated_at: new Date().toISOString() });
-  res.json(doc);
-});
-app.delete("/api/docs/:id", (req, res) => {
-  docs = docs.filter(d => d.id !== req.params.id);
-  res.sendStatus(204);
-});
-
-app.listen(3000, () => console.log("API on :3000"));
-Server.configure({ port: 3001 }).listen();
-```
-
-### 2. Run the app
+Clone the repo and point it at your existing backend:
 
 ```bash
 git clone https://github.com/moritzWa/blocknote-app.git
 cd blocknote-app
 npm install
+```
+
+Edit `config.ts` (or set environment variables):
+
+```ts
+export const API_BASE_URL = 'https://your-app.com/api';       // your document REST API
+export const HOCUSPOCUS_URL = 'wss://your-app.com/ws';         // your Hocuspocus server
+```
+
+### 2. Run the app
+
+```bash
 npx expo start
 ```
 
-### 3. Configure endpoints
+### No existing backend?
 
-Edit `config.ts` or set environment variables:
+If you're starting fresh, you need two things:
 
-| Variable | Default | Description |
-|----------|---------|-------------|
-| `EXPO_PUBLIC_API_URL` | `http://localhost:3000/api` | REST API base URL |
-| `EXPO_PUBLIC_HOCUSPOCUS_URL` | `ws://localhost:3001` | Hocuspocus WebSocket URL |
+1. **A REST API** for document CRUD (see [API contract](#backend-api-contract) below)
+2. **A Hocuspocus server** for real-time sync — as simple as:
 
-## Architecture
+```js
+import { Server } from "@hocuspocus/server";
+Server.configure({ port: 1234 }).listen();
+```
+
+## How It Works
+
+BlockNote is a web editor — it can't run natively in React Native. This app uses a **hybrid architecture** to bridge the gap:
+
+- **Expo DOM components** (`'use dom'`) run BlockNote inside a managed WebView
+- **BridgedWebSocket** proxies WebSocket connections through the native layer, bypassing WebView CORS restrictions
+- **Zustand bridge store** synchronizes state (title, connection status, chat) between native UI and the DOM editor
+
+Your mobile users edit the same Yjs documents as your web users. Everything stays in sync through Hocuspocus.
 
 ```
 blocknote-app/
@@ -99,25 +80,19 @@ blocknote-app/
 │   └── native/             TopBar, ChatSidebar, GuestBanner
 ├── services/               API client, EditorAdapter implementation
 ├── stores/                 App-level Zustand stores
-└── theme/                  Colors, typography, spacing (indigo palette)
+└── theme/                  Colors, typography, spacing
 ```
+
+## Configuration
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `EXPO_PUBLIC_API_URL` | `http://localhost:3000/api` | Your document REST API |
+| `EXPO_PUBLIC_HOCUSPOCUS_URL` | `ws://localhost:3000/ws` | Your Hocuspocus WebSocket server |
 
 ### EditorAdapter
 
-The editor library is backend-agnostic. All platform concerns are abstracted behind `EditorAdapter`:
-
-```ts
-interface EditorAdapter {
-  fetch: (url: string, options?: RequestInit) => Promise<Response>;
-  getApiBaseUrl(): string;
-  getHocuspocusUrl(): string;
-  navigateToDocument(documentId: string): void;
-  navigateToHome(): void;
-  getWebSocketPolyfill?(): unknown;  // BridgedWebSocket for Expo DOM
-}
-```
-
-**Adding authentication:** wrap the adapter's `fetch` with your own interceptor:
+All backend communication goes through the `EditorAdapter` interface. The default implementation uses plain `fetch` with no auth. To add authentication, wrap it:
 
 ```ts
 const authenticatedAdapter: EditorAdapter = {
@@ -130,7 +105,11 @@ const authenticatedAdapter: EditorAdapter = {
 };
 ```
 
+See `services/editorAdapter.ts` for the full implementation.
+
 ## Backend API Contract
+
+Your backend needs to implement these endpoints. If you're already running BlockNote with Hocuspocus, you likely have most of this.
 
 ### Document CRUD (required)
 
@@ -163,7 +142,7 @@ interface Document {
 
 ## Custom Templates
 
-Edit `src/lib/templates.ts` to add your own document templates:
+Edit `src/lib/templates.ts` to match your app's document types:
 
 ```ts
 {
