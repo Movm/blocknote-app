@@ -5,6 +5,7 @@ import { View, StyleSheet, Text, TouchableOpacity, Alert, Share, useColorScheme 
 import { useLocalSearchParams, useRouter, type ErrorBoundaryProps } from 'expo-router';
 
 import EditorDOM from '../../components/dom/EditorDOM';
+import { FormattingToolbar } from '../../components/native/FormattingToolbar';
 import { GuestBanner } from '../../components/native/GuestBanner';
 import { ChatSidebar } from '../../components/native/ChatSidebar';
 import { TopBar } from '../../components/native/TopBar';
@@ -111,6 +112,14 @@ export default function DocumentScreen() {
   const handleTypingUsersChange = useCallback(async (usersJson: string) => {
     try {
       store.getState().setTypingUsers(JSON.parse(usersJson));
+    } catch {
+      // Ignore parse errors
+    }
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const handleActiveStylesChange = useCallback(async (stylesJson: string) => {
+    try {
+      store.getState().setActiveFormatting(JSON.parse(stylesJson));
     } catch {
       // Ignore parse errors
     }
@@ -300,6 +309,7 @@ export default function DocumentScreen() {
       <StatusBar style={colorScheme === 'dark' ? 'light' : 'dark'} />
 
       <TopBar />
+      <FormattingToolbar />
       <GuestBanner />
 
       <View style={styles.editorContainer}>
@@ -319,6 +329,7 @@ export default function DocumentScreen() {
           onChatMessagesChange={handleChatMessagesChange}
           onLocalUserIdChange={handleLocalUserIdChange}
           onTypingUsersChange={handleTypingUsersChange}
+          onActiveStylesChange={handleActiveStylesChange}
           proxyFetch={handleProxyFetch}
           wsOpen={handleWsOpen}
           wsSend={handleWsSend}

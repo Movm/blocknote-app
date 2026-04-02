@@ -32,11 +32,14 @@ export interface BlockNoteEditorProps {
   initialContent?: string;
   documentSubtype?: string;
   editable?: boolean;
+  showComments?: boolean;
   ydoc?: Y.Doc;
   provider?: HocuspocusProvider | null;
   isSynced?: boolean;
   onEditorReady?: (editor: BlockNoteEditorCore) => void;
   useStaticFormattingToolbar?: boolean;
+  hideFormattingToolbar?: boolean;
+  onActiveStylesChange?: (stylesJson: string) => void;
 }
 
 interface CollaborationUser {
@@ -65,6 +68,8 @@ const BlockNoteEditorInner = ({
   isSynced = false,
   onEditorReady,
   useStaticFormattingToolbar = false,
+  hideFormattingToolbar = false,
+  onActiveStylesChange,
 }: BlockNoteEditorProps) => {
   const adapter = useEditorAdapter();
   const isTouchDevice = useIsTouchDevice();
@@ -168,6 +173,73 @@ const BlockNoteEditorInner = ({
     initializeWithContent();
   }, [editor, initialContent, documentSubtype, isSynced, ydoc, fragment, provider]);
 
+  // Report active styles to native via callback
+  const onActiveStylesChangeRef = useRef(onActiveStylesChange);
+  onActiveStylesChangeRef.current = onActiveStylesChange;
+
+  useEffect(() => {
+    if (!editor || !onActiveStylesChangeRef.current) return;
+
+    const unsubscribe = (
+      editor as unknown as { onSelectionChange: (cb: () => void) => () => void }
+    ).onSelectionChange(() => {
+      const ed = editor as unknown as {
+        getActiveStyles: () => Record<string, boolean | string>;
+        getTextCursorPosition: () => { block: { type: string; props: Record<string, unknown> } };
+        getSelectedText: () => string;
+      };
+      try {
+        const styles = ed.getActiveStyles();
+        const cursor = ed.getTextCursorPosition();
+        const selectedText = ed.getSelectedText();
+        onActiveStylesChangeRef.current!(
+          JSON.stringify({
+            hasSelection: selectedText.length > 0,
+            ...styles,
+            blockType: cursor?.block?.type || 'paragraph',
+            blockProps: cursor?.block?.props || {},
+          })
+        );
+      } catch {
+        // editor not ready
+      }
+    });
+
+    return unsubscribe;
+  }, [editor, isSynced]);
+
+  // Listen for formatting actions from native (via CustomEvent bridge)
+  useEffect(() => {
+    if (!editor) return;
+
+    const handleFormatAction = (e: Event) => {
+      const detail = (e as CustomEvent).detail;
+      const ed = editor as unknown as {
+        toggleStyles: (s: Record<string, boolean>) => void;
+        updateBlock: (block: unknown, update: Record<string, unknown>) => void;
+        getTextCursorPosition: () => { block: unknown };
+      };
+      try {
+        if (detail.action === 'toggleStyle') {
+          ed.toggleStyles({ [detail.style]: true });
+        } else if (detail.action === 'setBlockType') {
+          const block = ed.getTextCursorPosition()?.block;
+          if (block) ed.updateBlock(block, { type: detail.blockType, props: detail.props });
+        } else if (detail.action === 'setAlignment') {
+          const block = ed.getTextCursorPosition()?.block;
+          if (block) ed.updateBlock(block, { props: { textAlignment: detail.alignment } });
+        }
+      } catch {
+        // editor not ready
+      }
+    };
+
+    window.addEventListener('format-action', handleFormatAction);
+    return () => {
+      window.removeEventListener('format-action', handleFormatAction);
+    };
+  }, [editor]);
+
   const handleUploadFile = useCallback(async (file: File) => {
     await new Promise((resolve) => setTimeout(resolve, 1000));
     return '/images/tiptap-ui-placeholder-image.jpg';
@@ -180,7 +252,7 @@ const BlockNoteEditorInner = ({
   return (
     <div className={`blocknote-wrapper${staticToolbar ? ' blocknote-static-toolbar' : ''}`}>
       <BlockNoteView editor={editor} theme="light" formattingToolbar={false} slashMenu={false}>
-        {staticToolbar ? (
+        {hideFormattingToolbar ? null : staticToolbar ? (
           <FormattingToolbar>
             {getFormattingToolbarItems()}
           </FormattingToolbar>

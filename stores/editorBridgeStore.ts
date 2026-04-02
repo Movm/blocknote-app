@@ -9,11 +9,27 @@ export interface ChatMessage {
   timestamp: number;
 }
 
+export type FormatStyle = 'bold' | 'italic' | 'underline' | 'strike' | 'code';
+
+export interface ActiveFormattingState {
+  hasSelection: boolean;
+  bold?: boolean;
+  italic?: boolean;
+  underline?: boolean;
+  strike?: boolean;
+  code?: boolean;
+  blockType: string;
+  blockProps: Record<string, unknown>;
+}
+
 export type EditorAction =
   | { type: 'send-chat'; text: string }
   | { type: 'openShare' }
   | { type: 'titleChange'; title: string }
-  | { type: 'set-typing'; isTyping: boolean };
+  | { type: 'set-typing'; isTyping: boolean }
+  | { type: 'format'; style: FormatStyle }
+  | { type: 'setBlockType'; blockType: string; props?: Record<string, unknown> }
+  | { type: 'setAlignment'; alignment: 'left' | 'center' | 'right' };
 
 interface EditorBridgeState {
   // DOM -> Native
@@ -25,6 +41,9 @@ interface EditorBridgeState {
   chatMessages: ChatMessage[];
   localUserId: string | null;
   typingUsers: string[];
+
+  // DOM -> Native formatting state
+  activeFormatting: ActiveFormattingState;
 
   // Native-only UI state
   sidebarOpen: boolean;
@@ -43,6 +62,7 @@ interface EditorBridgeState {
   setChatMessages: (messages: ChatMessage[]) => void;
   setLocalUserId: (userId: string | null) => void;
   setTypingUsers: (users: string[]) => void;
+  setActiveFormatting: (formatting: ActiveFormattingState) => void;
   toggleSidebar: () => void;
   markChatRead: () => void;
 
@@ -60,6 +80,7 @@ export const useEditorBridgeStore = create<EditorBridgeState>((set) => ({
   chatMessages: [],
   localUserId: null,
   typingUsers: [],
+  activeFormatting: { hasSelection: false, blockType: 'paragraph', blockProps: {} },
   sidebarOpen: false,
   lastSeenMessageCount: 0,
   pendingAction: null,
@@ -80,6 +101,19 @@ export const useEditorBridgeStore = create<EditorBridgeState>((set) => ({
   setLocalUserId: (userId) =>
     set((s) => (s.localUserId === userId ? s : { localUserId: userId })),
   setTypingUsers: (users) => set({ typingUsers: users }),
+  setActiveFormatting: (formatting) =>
+    set((s) => {
+      const prev = s.activeFormatting;
+      if (
+        prev.hasSelection === formatting.hasSelection &&
+        prev.bold === formatting.bold &&
+        prev.italic === formatting.italic &&
+        prev.underline === formatting.underline &&
+        prev.strike === formatting.strike &&
+        prev.blockType === formatting.blockType
+      ) return s;
+      return { activeFormatting: formatting };
+    }),
   toggleSidebar: () => set((s) => ({ sidebarOpen: !s.sidebarOpen })),
   markChatRead: () => set((s) => ({ lastSeenMessageCount: s.chatMessages.length })),
   dispatchAction: (action) =>

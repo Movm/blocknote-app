@@ -219,6 +219,7 @@ interface EditorDOMProps {
   onChatMessagesChange: (messagesJson: string) => Promise<void>;
   onLocalUserIdChange: (userId: string) => Promise<void>;
   onTypingUsersChange: (usersJson: string) => Promise<void>;
+  onActiveStylesChange?: (stylesJson: string) => Promise<void>;
   proxyFetch?: (url: string, options?: string) => Promise<string>;
   wsOpen?: (url: string, protocols?: string) => Promise<string>;
   wsSend?: (b64: string) => Promise<void>;
@@ -239,6 +240,7 @@ function EditorContent({
   onChatMessagesChange,
   onLocalUserIdChange,
   onTypingUsersChange,
+  onActiveStylesChange,
 }: {
   documentId: string;
   userId: string;
@@ -249,6 +251,7 @@ function EditorContent({
   onChatMessagesChange: (messagesJson: string) => Promise<void>;
   onLocalUserIdChange: (userId: string) => Promise<void>;
   onTypingUsersChange: (usersJson: string) => Promise<void>;
+  onActiveStylesChange?: (stylesJson: string) => void;
 }) {
   const user = useMemo(
     () => ({ id: userId, display_name: userName, email: userEmail }),
@@ -366,7 +369,9 @@ function EditorContent({
           isSynced={isSynced}
           editable={true}
           showComments={false}
-          useStaticFormattingToolbar={true}
+          useStaticFormattingToolbar={false}
+          hideFormattingToolbar={true}
+          onActiveStylesChange={onActiveStylesChange}
         />
       </div>
     </div>
@@ -425,6 +430,27 @@ export default function EditorDOM(props: EditorDOMProps) {
     } else if (props.pendingAction.type === 'set-typing') {
       const isTyping = (props.pendingAction as { type: string; isTyping: boolean }).isTyping;
       window.dispatchEvent(new CustomEvent('set-typing', { detail: { isTyping } }));
+    } else if (props.pendingAction.type === 'format') {
+      const style = (props.pendingAction as { type: string; style: string }).style;
+      window.dispatchEvent(
+        new CustomEvent('format-action', { detail: { action: 'toggleStyle', style } })
+      );
+    } else if (props.pendingAction.type === 'setBlockType') {
+      const { blockType, props: blockProps } = props.pendingAction as {
+        type: string;
+        blockType: string;
+        props?: Record<string, unknown>;
+      };
+      window.dispatchEvent(
+        new CustomEvent('format-action', {
+          detail: { action: 'setBlockType', blockType, props: blockProps },
+        })
+      );
+    } else if (props.pendingAction.type === 'setAlignment') {
+      const alignment = (props.pendingAction as { type: string; alignment: string }).alignment;
+      window.dispatchEvent(
+        new CustomEvent('format-action', { detail: { action: 'setAlignment', alignment } })
+      );
     }
   }, [props.pendingAction, props.actionCounter]);
 
@@ -448,6 +474,16 @@ export default function EditorDOM(props: EditorDOMProps) {
     [props.onTypingUsersChange]
   );
 
+  const onActiveStylesChangeRef = useRef(props.onActiveStylesChange);
+  onActiveStylesChangeRef.current = props.onActiveStylesChange;
+
+  const handleActiveStylesChange = useCallback(
+    (stylesJson: string) => {
+      onActiveStylesChangeRef.current?.(stylesJson);
+    },
+    []
+  );
+
   return (
     <EditorProvider adapter={adapter}>
       <MantineProvider forceColorScheme={props.colorScheme}>
@@ -461,6 +497,7 @@ export default function EditorDOM(props: EditorDOMProps) {
           onChatMessagesChange={handleChatMessagesChange}
           onLocalUserIdChange={handleLocalUserIdChange}
           onTypingUsersChange={handleTypingUsersChange}
+          onActiveStylesChange={handleActiveStylesChange}
         />
       </MantineProvider>
     </EditorProvider>
